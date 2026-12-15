@@ -7,6 +7,18 @@ import time
 import cookie_store
 from datetime import datetime
 
+
+def parse_timestamp(ts):
+    # eero API timestamps are UTC with 0-9 fractional digits before 'Z',
+    # but strptime's %f accepts at most 6. Truncate the fraction first.
+    ts = ts.rstrip("Z")
+    if "." in ts:
+        ts = ts[: ts.index(".") + 7]
+    else:
+        ts += ".000000"
+    return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%S.%f")
+
+
 class JsonCollector(object):
     def collect(self):
         print("connecting to eero api")
@@ -131,7 +143,7 @@ class JsonCollector(object):
 
             metrics["update_version"].add_metric(label_values, value = {"version" : network_details["updates"]["target_firmware"]})
             metrics["has_update"].add_metric(label_values, 1 if network_details["updates"]["has_update"] else 0)
-            metrics["last_update"].add_metric(label_values, datetime.timestamp(datetime.strptime(network_details["updates"]["last_update_started"], "%Y-%m-%dT%H:%M:%S.%fZ")))
+            metrics["last_update"].add_metric(label_values, datetime.timestamp(parse_timestamp(network_details["updates"]["last_update_started"])))
 
             metrics["internet_health"].add_metric(label_values, 1 if network_details["health"]["internet"]["status"] == "connected" else 0)
             metrics["eero_health"].add_metric(label_values, 1 if network_details["health"]["eero_network"]["status"] == "connected" else 0)
@@ -145,7 +157,7 @@ class JsonCollector(object):
                 if network_details["premium_dns"]["dns_policies"][policy]:
                     metrics["premium_dns_policies"].add_metric(label_values, value = {"policy" : policy})
 
-            metrics["last_reboot"].add_metric(label_values, datetime.timestamp(datetime.strptime(network_details["last_reboot"], "%Y-%m-%dT%H:%M:%S.%fZ")) if network_details["last_reboot"] is not None else 0)
+            metrics["last_reboot"].add_metric(label_values, datetime.timestamp(parse_timestamp(network_details["last_reboot"])) if network_details["last_reboot"] is not None else 0)
 
             if network_details["homekit"] is not None:
                 metrics["homekit_enabled"].add_metric(label_values, 1 if network_details["homekit"]["enabled"] else 0)
@@ -171,7 +183,7 @@ class JsonCollector(object):
                 metrics["eero_status"].add_metric(eero_label_values, 1 if eero["status"] == "green" else 0)
                 metrics["eero_client_count"].add_metric(eero_label_values, eero["connected_clients_count"])
                 metrics["eero_heartbeat"].add_metric(eero_label_values, 1 if eero["heartbeat_ok"] else 0)
-                metrics["eero_last_heartbeat"].add_metric(eero_label_values, datetime.timestamp(datetime.strptime(eero["last_heartbeat"], "%Y-%m-%dT%H:%M:%S.%fZ")))
+                metrics["eero_last_heartbeat"].add_metric(eero_label_values, datetime.timestamp(parse_timestamp(eero["last_heartbeat"])))
                 metrics['eero_wifi'].add_metric(eero_label_values, 1 if eero["provides_wifi"] else 0)
                 # foreach instead of join?
                 metrics["eero_wifi_bands"].add_metric(eero_label_values, value = {"band" : ", ".join(eero["bands"])})
@@ -182,7 +194,7 @@ class JsonCollector(object):
                     ipv6_addresses.append(ipv6["address"])
                 metrics["eero_ipv6"].add_metric(eero_label_values, value = {"ipv6_address" : ", ".join(ipv6_addresses)})
                 metrics["eero_version"].add_metric(eero_label_values, value = {"version" : eero["os"]})
-                metrics["eero_last_reboot"].add_metric(eero_label_values, datetime.timestamp(datetime.strptime(eero["last_reboot"], "%Y-%m-%dT%H:%M:%S.%fZ")) if eero["last_reboot"] is not None else 0)
+                metrics["eero_last_reboot"].add_metric(eero_label_values, datetime.timestamp(parse_timestamp(eero["last_reboot"])) if eero["last_reboot"] is not None else 0)
 
             for client in network_clients:
                 client_label_values = [client["mac"], client["hostname"] if client["hostname"] is not None else "", client["display_name"] if client["display_name"] is not None else "", client["source"]["url"].split('/')[3], client["source"]["location"]] + label_values
@@ -195,7 +207,7 @@ class JsonCollector(object):
 
                 metrics["client_connected"].add_metric(client_label_values, 1 if client["connected"] else 0)
                 metrics["client_connection_type"].add_metric(client_label_values, value = {"connection" : client["connection_type"]})
-                metrics["client_last_active"].add_metric(client_label_values, datetime.timestamp(datetime.strptime(client["last_active"], "%Y-%m-%dT%H:%M:%S.%fZ")))
+                metrics["client_last_active"].add_metric(client_label_values, datetime.timestamp(parse_timestamp(client["last_active"])))
 
                 if client["wireless"]:
                     metrics["client_connection_strength"].add_metric(client_label_values, client["connectivity"]["signal"][:-4])
@@ -216,7 +228,7 @@ class JsonCollector(object):
 
                     metrics["client_connection_auth_type"].add_metric(client_label_values, value = {"auth" : client["auth"]})
                     metrics["client_connection_channel"].add_metric(client_label_values, client["channel"])
-                if not client["wireless"]:
+                if not client["wireless"] and client["connectivity"].get("ethernet_status"):
                     metrics["client_wired_bandwidth"].add_metric(client_label_values, client["connectivity"]["ethernet_status"]["speed"][1:] * 1000000)
 
                 metrics['client_blacklisted'].add_metric(client_label_values, 0 if not client["blacklisted"] or client["blacklisted"] is None else 1)
